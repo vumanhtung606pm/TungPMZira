@@ -1,0 +1,238 @@
+# TungPMZira
+
+TungPMZira is a lightweight project management application inspired by tools such as Jira. It brings project tracking, task management, and a Kanban workflow into a full-stack application built as a practical learning project.
+
+## Features
+
+- **JWT-based login:** Users sign in with an email and password. Passwords are hashed with bcrypt, and successful login returns a JWT that expires after one hour.
+- **Sign up and logout:** Users can register with a name, email, and password. Logout clears the token and user data stored by the browser.
+- **Project management:** Create and view projects. Project owners can edit or delete their projects; deletion is rejected while a project has unfinished tasks.
+- **Task management:** Create, view, edit, and delete tasks associated with projects.
+- **Kanban board:** View project tasks in **To do**, **In progress**, and **Done** columns. Dragging a task to another column updates its status.
+- **Task details:** Set a task's priority (**Low**, **Medium**, or **High**) and optionally assign it to a user.
+- **Project detail view:** Open a project to manage its tasks on the Kanban board.
+- **Dashboard:** View project completion and task-priority donut charts, total user count, and up to five users with the most assigned tasks.
+- **User directory:** View users, their email addresses, account creation dates, and assigned task counts.
+- **Protected project and task API routes:** Project and task routes require a valid bearer token. Project update and delete operations also check project ownership.
+- **PostgreSQL persistence:** User, project, and task data is queried from PostgreSQL by the API.
+
+## Tech Stack
+
+Versions below are taken from the workspace package manifests. Ranges use the versions declared there.
+
+| Area | Technology |
+| --- | --- |
+| Frontend | Next.js `16.3.5`, React `19.2.8`, TypeScript `^5` |
+| Styling | Tailwind CSS `^4` |
+| Backend | Node.js, Express `^5.2.1`, TypeScript `^7.0.2` |
+| Database | PostgreSQL, accessed with `pg` `^8.23.0` |
+| Authentication | `jsonwebtoken` `^9.0.3`, `bcrypt` `^6.0.0` |
+| Monorepo | npm workspaces |
+
+## Architecture
+
+- **Frontend:** A Next.js web application renders the login, dashboard, project list, and project detail/Kanban screens.
+- **Backend:** An Express REST API exposes authentication, user, project, task, and health endpoints.
+- **Database:** PostgreSQL stores users, projects, and tasks.
+- **Authentication:** The login endpoint verifies the password against its bcrypt hash and issues a signed JWT. The browser stores the JWT and sends it in a bearer authorization header on project and task API requests. Express middleware verifies the JWT before those route groups are handled. Project update and delete requests additionally verify that the authenticated user owns the project.
+
+The browser loads the UI from Next.js and calls the Express API directly; Next.js is not an API proxy:
+
+```text
+Browser → Next.js UI
+Browser → Express REST API → PostgreSQL
+```
+
+The API currently allows cross-origin requests from `http://localhost:3000`. The frontend calls the API at `http://localhost:4000`.
+
+## Project Structure
+
+```text
+.
+├── apps/
+│   ├── api/
+│   │   └── src/
+│   │       ├── controllers/
+│   │       ├── db/
+│   │       ├── errors/
+│   │       ├── middleware/
+│   │       ├── routes/
+│   │       └── services/
+│   └── web/
+│       └── src/
+│           ├── app/
+│           └── components/
+├── docs/
+├── packages/
+│   └── shared/
+└── package.json
+```
+
+- `apps/web`: Next.js frontend.
+- `apps/api`: Express API.
+- `apps/api/src/routes`: Endpoint definitions and route mounting.
+- `apps/api/src/controllers`: HTTP request handling and response construction.
+- `apps/api/src/services`: Authentication and user, project, and task operations.
+- `apps/api/src/middleware`: JWT authentication, request logging, and error handling.
+- `apps/api/src/db`: PostgreSQL connection pool and database health check.
+- `packages/shared`: npm workspace package; it currently contains a package manifest but no shared application source.
+- `docs`: Documentation folder; no project documentation files are currently present.
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js with support for `--env-file` (Node.js 20.6 or later).
+- npm.
+- A running PostgreSQL server and the `psql` command-line client.
+
+### 1. Install dependencies
+
+From the repository root:
+Clone the repository
+git clone https://github.com/vumanhtung606pm/TungPMZira.git
+cd TungPMZira
+```bash
+npm install
+```
+
+### 2. Create a PostgreSQL database
+
+Create an empty database. For example, from a terminal with PostgreSQL tools installed:
+
+```bash
+createdb tungpmzira
+```
+
+The repository does not currently include database migrations, a schema file, or seed data. The following is a minimal schema compatible with the columns used by the current API; apply it to the new database using `psql`:
+
+```sql
+CREATE TABLE users (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE projects (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT,
+  owner_id INTEGER NOT NULL REFERENCES users(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE tasks (
+  id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+  project_id INTEGER NOT NULL REFERENCES projects(id),
+  title TEXT NOT NULL,
+  description TEXT,
+  status TEXT NOT NULL DEFAULT 'TODO'
+    CHECK (status IN ('TODO', 'IN_PROGRESS', 'DONE')),
+  priority TEXT NOT NULL DEFAULT 'MEDIUM'
+    CHECK (priority IN ('LOW', 'MEDIUM', 'HIGH')),
+  assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+Save the SQL to a file such as `schema.sql`, then apply it:
+
+```bash
+psql -U <your_postgres_user> -d tungpmzira -f schema.sql
+```
+
+### 3. Configure the API environment
+
+Create `apps/api/.env` with values for your local PostgreSQL instance and a private JWT signing secret. Do not commit this file:
+
+```dotenv
+PORT=4000
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=tungpmzira
+DB_USER=your_postgres_user
+DB_PASSWORD=your_postgres_password
+JWT_SECRET=replace_with_a_long_random_secret
+```
+
+The API development command loads this file. Although the API source defaults to port `3001` when `PORT` is unset, the current frontend is configured to call `http://localhost:4000`, so use `PORT=4000` for the local setup below.
+
+### 4. Start the API
+
+From the repository root:
+
+```bash
+npm run dev --workspace @tungpmzira/api
+```
+
+The API should be available at `http://localhost:4000`.
+
+### 5. Start the Next.js frontend
+
+In a second terminal, from the repository root:
+
+```bash
+npm run dev --workspace web
+```
+
+Open `http://localhost:3000`. Create an account through the Sign Up form, then sign in. The API permits browser requests from this local frontend origin.
+
+## Environment Variables
+
+The API reads the following variables from `apps/api/.env`:
+
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | API listening port. The source default is `3001`; use `4000` for the current frontend configuration. |
+| `DB_HOST` | PostgreSQL host. |
+| `DB_PORT` | PostgreSQL port. |
+| `DB_NAME` | Database name. |
+| `DB_USER` | PostgreSQL user. |
+| `DB_PASSWORD` | PostgreSQL password. |
+| `JWT_SECRET` | Secret used to sign and verify JWTs. Keep it private and use a strong random value. |
+
+Safe template:
+
+```dotenv
+PORT=
+DB_HOST=
+DB_PORT=
+DB_NAME=
+DB_USER=
+DB_PASSWORD=
+JWT_SECRET=
+```
+
+## Screenshots
+
+Screenshots can be added here:
+
+- Login
+- Dashboard
+- Project Detail / Kanban
+
+## Project Purpose
+
+TungPMZira was created by a Project Manager to develop practical understanding of:
+
+- Full-stack application architecture.
+- REST API design and implementation.
+- Authentication and authorization.
+- Relational database design and persistence.
+- Frontend/backend integration.
+- Project management software workflows, including project tracking and Kanban task management.
+
+## Future Improvements
+
+The following are potential future work and are not currently implemented:
+
+- Automated unit, integration, and end-to-end tests.
+- CI/CD workflows.
+- Production deployment and environment-specific configuration.
+- More comprehensive error monitoring.
+- More granular permissions and authorization rules.
+- Real-time task and project updates.
+- Database migrations and repeatable seed data.

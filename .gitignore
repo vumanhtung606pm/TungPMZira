@@ -3,3 +3,6 @@ node_modules/
 .env.local 
 .next/ 
 dist/ 
+# AI coding agent files
+AGENTS.md
+CLAUDE.md
